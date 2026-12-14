@@ -11,6 +11,18 @@ trademarks of their owner, used here only to say what the files are for.
 It runs anywhere Orca's Python plugins run (macOS, Windows, Linux) and needs nothing but the
 standard library.
 
+## Features
+
+- **Mixed filaments stay mixed.** A colour you blended from two filaments in Orca arrives in Bambu Studio
+  (2.9 or newer) as the same blend of the same two filaments, not as one flat colour.
+- **Any printer to any Bambu Lab printer**: pick one of the 16, or let it take the smallest that fits.
+- **Bambu Studio's own presets** for printer, process and filaments, with the settings you changed put back on top.
+- **Branded Bambu filaments are recognised**; others become the Generic preset for their type. Colours are kept.
+- **Multi-plate projects** keep every object on its own plate, in the same spot.
+- **Settings the two slicers name differently** are translated.
+- **Automatic**: the copy is written on every save, or on demand, and from the command line.
+- **MakerWorld-ready header**, with your designer name and user ID if you fill them in.
+
 ## What the copy contains
 
 - **Printer**: the Bambu Lab printer you picked, with Bambu Studio's own preset for it. Machine
@@ -20,7 +32,8 @@ standard library.
 - **Filaments**: the Bambu preset of the same name when the printer has one (a "Bambu PLA Metal" stays
   one), otherwise "Generic PLA", "Generic PETG" and so on by filament type, again with your changed
   settings. A type the printer has no preset for (ABS on an A1 mini) gets the nearest one by nozzle
-  temperature, with a warning. Colours are kept.
+  temperature, with a warning. Colours are kept, and a filament mixed from two others stays mixed
+  (Bambu Studio 2.9 or newer).
 - **Objects**: moved so each stays on its own plate, in the same spot relative to the bed centre.
   A plate that would hang off a smaller bed is centred instead.
 - **Settings Bambu Studio names or writes differently** are translated. The ones it has no equivalent

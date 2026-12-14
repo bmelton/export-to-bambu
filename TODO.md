@@ -16,6 +16,8 @@
   for top and bottom surfaces.
 - **OpenPrint3D.** Export the machine and filament profiles in OpenPrint3D's format
   (https://github.com/OpenPrint3D/OpenPrint3D).
+- **Mixed filaments, the rest.** Mixed filaments are carried and slice mixed in Bambu Studio 2.9. Untested:
+  gradients, a project whose `enable_mixed_color_sublayer` is on, and objects painted in a mixed filament.
 - **Designer name and profile IDs in the header.** Look into writing them properly: `Designer`,
   `DesignerUserId`, `ProfileUserId`, `ProfileUserName`, `DesignProfileId`, `DesignModelId`. Today only the
   first two are set, and only when the options are filled in; a project downloaded from MakerWorld keeps its

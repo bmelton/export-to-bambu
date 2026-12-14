@@ -6,7 +6,7 @@
 # name = "Export to Bambu"
 # description = "Saves a Bambu Studio copy of your project (<name>-bambu.3mf), set to the Bambu Lab printer you pick, ready to open in Bambu Studio or upload to MakerWorld. Not affiliated with or endorsed by Bambu Lab."
 # author = "Barry Melton"
-# version = "0.3.1"
+# version = "0.3.2"
 # ///
 """Export to Bambu: an OrcaSlicer plugin that saves a Bambu Studio copy of the project.
 
@@ -44,7 +44,7 @@ try:
 except ImportError:  # the command line and the tests run without OrcaSlicer
     orca = None
 
-PLUGIN_VERSION = "0.3.1"
+PLUGIN_VERSION = "0.3.2"
 SUFFIX = "-bambu"
 MODEL = "3D/3dmodel.model"
 SETTINGS = "Metadata/project_settings.config"
@@ -350,8 +350,11 @@ def bambu_settings(src, printer, log):
         "flush_multiplier": sized(src.get("flush_multiplier"), nozzles, "1"),
         "curr_bed_type": bed if bed in t["enums"]["curr_bed_type"] else "Textured PEI Plate",
     })
-    for key in ("filament_colour_type", "filament_multi_colour"):
-        if src.get(key):
+    # what the project, not a filament preset, holds for each filament: its colours, and whether it is mixed from
+    # others (both slicers write that the same way, and mixed filaments come after the ones they are mixed from)
+    for key in src:
+        if (key in ("filament_colour_type", "filament_multi_colour", "filament_is_mixed")
+                or key.startswith("filament_mixed_") and key in t["types"]) and src[key]:
             cfg[key] = sized(src[key], count, "")
     if machine.get("default_nozzle_volume_type"):
         cfg["nozzle_volume_type"] = machine["default_nozzle_volume_type"]
@@ -717,8 +720,10 @@ __TAB__<section>
 </section>
 __LOG__<script>
 const $=id=>document.getElementById(id),defaults=__DEFAULTS__,fields=Object.keys(defaults);
-const read=el=>el.type==='checkbox'?el.checked:el.value.trim();
-const show=cfg=>{cfg=Object.assign({},defaults,cfg);for(const k of fields){const el=$(k);if(document.activeElement===el)continue;if(el.type==='checkbox')el.checked=!!cfg[k];else el.value=cfg[k]||'';}};
+// shown filled in when nothing is saved, and saved as nothing when left that way, so it follows the presets
+const fill={bambu_studio_version:'__VERSION__'};
+const read=el=>el.type==='checkbox'?el.checked:el.value.trim()===fill[el.id]?'':el.value.trim();
+const show=cfg=>{cfg=Object.assign({},defaults,cfg);for(const k of fields){const el=$(k);if(document.activeElement===el)continue;if(el.type==='checkbox')el.checked=!!cfg[k];else el.value=cfg[k]||fill[k]||'';}};
 __SCRIPT__
 </script></body></html>"""
 

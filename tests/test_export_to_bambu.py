@@ -104,6 +104,16 @@ class Retarget(unittest.TestCase):
         mini = convert([(50, 50, 20)], "Bambu Lab A1 mini", **abs_)[0]["filament_settings_id"][0]  # it has no ABS
         self.assertRegex(mini, "^Generic (?!PLA)")
 
+    def test_mixed_filament_stays_mixed(self):
+        cfg, _, _ = convert([(50, 50, 20)], "Bambu Lab A1", filament_settings_id=["Some PLA"] * 3,
+                            filament_type=["PLA"] * 3, filament_colour=["#FF0000", "#000000", "#800000"],
+                            filament_is_mixed=["0", "0", "1"], filament_mixed_components=["", "", "1,2"],
+                            filament_mixed_sublayer_ratios=["", "", "0.5000,0.5000"], filament_mixed_not_bambus=["", "", "x"])
+        self.assertEqual(cfg["filament_is_mixed"], ["0", "0", "1"])
+        self.assertEqual(cfg["filament_mixed_components"], ["", "", "1,2"])
+        self.assertEqual(cfg["filament_mixed_sublayer_ratios"], ["", "", "0.5000,0.5000"])
+        self.assertNotIn("filament_mixed_not_bambus", cfg)
+
     def test_header_is_the_one_bambu_studio_writes(self):
         cfg, _, _ = convert([(50, 50, 20)], "Bambu Lab A1", {"designer": "me", "bambu_studio_version": "02.09.02.65"})
         head = cfg["3dmodel"]
