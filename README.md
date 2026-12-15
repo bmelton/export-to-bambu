@@ -16,6 +16,7 @@ standard library.
 - **Mixed filaments stay mixed.** A colour you blended from two filaments in Orca arrives in Bambu Studio
   (2.9 or newer) as the same blend of the same two filaments, not as one flat colour.
 - **Any printer to any Bambu Lab printer**: pick one of the 16, or let it take the smallest that fits.
+  A project can have its own choice, say the H2D for the one that needs two nozzles.
 - **Bambu Studio's own presets** for printer, process and filaments, with the settings you changed put back on top.
 - **Branded Bambu filaments are recognised**; others become the Generic preset for their type. Colours are kept.
 - **Multi-plate projects** keep every object on its own plate, in the same spot.
@@ -54,6 +55,7 @@ plugin tabs. The plugin shows up as an **Export to Bambu** tab.
 | --- | --- | --- |
 | Convert on save (`convert_on_save`) | on | Write the `-bambu.3mf` copy every time the project is saved, and when a project is opened whose copy is missing or older than it (Orca skips Save when nothing has changed). **Convert now** does it on demand. |
 | Target printer (`target_printer`) | Smallest that fits | See below. |
+| This project exports as | The printer chosen below | In the tab, above **Convert now**: a printer for the open project only, used every time it is converted. Remembered by the project's path, so it is forgotten when the file is moved or renamed. |
 | MakerWorld user ID | empty | Your numeric MakerWorld ID. Written as `DesignerUserId`. MakerWorld does not show it on your profile; it is the `uid` in the site's own requests (browser developer tools, Network tab). |
 | Bambu Studio version (`bambu_studio_version`) | the presets' | The release the copy says it was saved by, like `02.09.02.65`. Empty uses the version of the embedded presets. |
 | MakerWorld user name | empty | Written as `Designer`. Shown as the author when the file is opened; MakerWorld does not check it. |

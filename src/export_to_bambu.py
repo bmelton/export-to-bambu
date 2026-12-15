@@ -6,7 +6,7 @@
 # name = "Export to Bambu"
 # description = "Saves a Bambu Studio copy of your project (<name>-bambu.3mf), set to the Bambu Lab printer you pick, ready to open in Bambu Studio or upload to MakerWorld. Not affiliated with or endorsed by Bambu Lab."
 # author = "Barry Melton"
-# version = "0.3.2"
+# version = "0.4.1"
 # ///
 """Export to Bambu: an OrcaSlicer plugin that saves a Bambu Studio copy of the project.
 
@@ -44,7 +44,7 @@ try:
 except ImportError:  # the command line and the tests run without OrcaSlicer
     orca = None
 
-PLUGIN_VERSION = "0.3.2"
+PLUGIN_VERSION = "0.4.1"
 SUFFIX = "-bambu"
 MODEL = "3D/3dmodel.model"
 SETTINGS = "Metadata/project_settings.config"
@@ -689,7 +689,7 @@ def convert_file(project, copy=None, options=None):
 
 # --- the tab in OrcaSlicer ---
 
-LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64"><title>Export to Bambu</title><rect width="64" height="64" rx="14" fill="#0e7c66"/><g fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"><path d="M14 48h28M14 38h22M14 28h14"/><path d="M36 20h14M44 13l7 7-7 7"/></g></svg>'
+LOGO_SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 256 256"><title>Export to Bambu</title><rect width="256" height="256" rx="58" fill="#FF8FB1"/><g transform="translate(0 4) rotate(-8 128 124)"><g stroke="#1f1a17" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"><rect x="40" y="62" width="176" height="124" rx="18" fill="#ffffff"/><path d="M40 104 V80 A18 18 0 0 1 58 62 H198 A18 18 0 0 1 216 80 V104 Z" fill="#FF5A4E"/><path d="M66 152 C80 126 88 170 102 146 C112 128 122 168 136 146 C148 128 158 164 176 138" fill="none" stroke-width="6"/></g><rect x="84" y="78" width="88" height="10" rx="5" fill="#ffffff"/><path d="M60 168 H196" stroke="#D8D2CC" stroke-width="4" stroke-linecap="round"/></g></svg>'
 
 PAGE_HTML = r"""<!doctype html><html><head><meta charset="utf-8"><style>
 body{margin:0;padding:20px 24px;background:var(--orca-bg,#1b1b1b);color:var(--orca-fg,#eee);font:14px var(--orca-font,system-ui);max-width:720px}
@@ -729,25 +729,29 @@ __SCRIPT__
 
 # the tab talks to the plugin; the page in the Plugins dialog's Config tab only reads and saves the config
 TAB_PARTS = ('''<section><div id="project" class="muted"></div>
+<label><span>This project exports as</span><select id="project_printer" disabled><option value="">The printer chosen below</option>__PRINTERS__</select></label>
 <button id="go" disabled>Convert now</button><span id="status" role="status"></span></section>
 ''', '''<section><pre id="log"></pre></section>
 ''', r"""const send=m=>orca.postMessage(m);
 for(const k of fields)$(k).onchange=e=>send({type:'set',key:k,value:read(e.target)});
+$('project_printer').onchange=e=>send({type:'project_printer',value:e.target.value});
 $('go').onclick=()=>send({type:'convert'});
 orca.onMessage(m=>{
   if(typeof m==='string')m=JSON.parse(m);
   if(m.type!=='state')return;
   show(m.cfg);
   $('project').textContent=m.project?m.project+(m.dirty?'  (unsaved changes: the last saved version is what gets converted)':''):'Save the project as a .3mf file to convert it.';
-  $('go').disabled=!m.project;
+  $('go').disabled=$('project_printer').disabled=!m.project;
+  if(document.activeElement!==$('project_printer'))$('project_printer').value=m.override||'';
   $('status').textContent=m.status?m.time+'  '+m.status:'';
   $('status').className=m.ok?'':'bad';
   $('log').textContent=m.log||'';
 });
 send({type:'hello'});""")
 CONFIG_PARTS = ("", "", r"""for(const k of fields){$(k).disabled=!!orca.getContext().readOnly;
-  $(k).onchange=()=>orca.saveConfig(Object.fromEntries(fields.map(f=>[f,read($(f))])));}
-orca.onConfig(show);""")
+  $(k).onchange=()=>orca.saveConfig(Object.assign({},saved,Object.fromEntries(fields.map(f=>[f,read($(f))]))));}
+let saved={};  // what the page does not show (each project's own printer) is saved back as it came
+orca.onConfig(cfg=>{saved=cfg||{};show(cfg);});""")
 DEFAULTS = {"convert_on_save": True, "target_printer": "auto", "makerworld_user_id": "", "makerworld_user_name": "",
             "bambu_studio_version": ""}
 
@@ -755,10 +759,11 @@ DEFAULTS = {"convert_on_save": True, "target_printer": "auto", "makerworld_user_
 def page_html(parts=TAB_PARTS):
     choices = [("auto", "Smallest Bambu printer that fits (keeps a Bambu printer as is)")]
     choices += [(model, model) for model in sorted(printers())]
-    page = PAGE_HTML.replace("__LOGO__", LOGO_SVG).replace("__PRINTERS__", "".join(
-        '<option value="%s">%s</option>' % (html.escape(value), html.escape(text)) for value, text in choices))
+    page = PAGE_HTML
     for mark, part in zip(("__TAB__", "__LOG__", "__SCRIPT__"), parts):
         page = page.replace(mark, part)
+    page = page.replace("__LOGO__", LOGO_SVG).replace("__PRINTERS__", "".join(
+        '<option value="%s">%s</option>' % (html.escape(value), html.escape(text)) for value, text in choices))
     return page.replace("__DEFAULTS__", json.dumps(DEFAULTS)).replace("__VERSION__", tables()["version"])
 
 
@@ -802,8 +807,14 @@ if orca is not None:
 
             def _settings(self):
                 cfg = self.get_default_config()
+                # ponytail: one entry per project path, never pruned, and lost when the project is moved or
+                # renamed. Keep it in the project file if Orca ever lets a plugin store something there.
+                cfg["project_printers"] = {}
                 try:
-                    cfg.update({k: v for k, v in json.loads(self.get_config() or "{}").items() if k in cfg})
+                    saved = json.loads(self.get_config() or "{}")
+                    cfg.update({k: v for k, v in saved.items() if k in cfg and k != "project_printers"})
+                    cfg["project_printers"] = {k: v for k, v in saved.get("project_printers", {}).items()
+                                               if v == "auto" or v in printers()}
                 except Exception:
                     pass  # nothing saved yet, or not ours: the defaults do
                 if cfg["target_printer"] not in printers():
@@ -839,6 +850,12 @@ if orca is not None:
                     cfg = self._settings()
                     cfg[msg["key"]] = msg.get("value")
                     self.save_config(json.dumps(cfg))
+                elif msg.get("type") == "project_printer" and self.project:
+                    cfg = self._settings()
+                    cfg["project_printers"].pop(self.project, None)
+                    if msg.get("value"):
+                        cfg["project_printers"][self.project] = msg["value"]
+                    self.save_config(json.dumps(cfg))
                 self._show()
 
             def _show(self, ui_thread=True):
@@ -851,6 +868,7 @@ if orca is not None:
                     self._seen = (self._settings(), dirty)
                 try:
                     self.post_message({"type": "state", "project": self.project, "cfg": self._seen[0],
+                                       "override": self._seen[0]["project_printers"].get(self.project, ""),
                                        "dirty": self._seen[1], "status": self.status, "ok": self.status_ok,
                                        "time": self.status_time, "log": self.report})
                 except Exception:
@@ -861,6 +879,7 @@ if orca is not None:
                 if not self.project:
                     return
                 cfg = self._settings()
+                cfg["target_printer"] = cfg["project_printers"].get(self.project) or cfg["target_printer"]
                 with self._lock:
                     self._job = (self.project, cfg, notify)
                     if self._working:
