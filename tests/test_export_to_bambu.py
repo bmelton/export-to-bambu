@@ -138,6 +138,23 @@ class Retarget(unittest.TestCase):
         for p in plates:  # plate files hold positions relative to their own plate
             self.assertEqual(p["bbox_all"], [103, 103, 153, 153])
 
+    def test_auto_leaves_room_for_the_prime_tower(self):
+        two = {"filament_settings_id": ["Some PLA", "Other PLA"], "filament_type": ["PLA", "PLA"]}
+        self.assertEqual(convert([(130, 130, 20)], "auto")[0]["printer_model"], "Bambu Lab A1 mini")
+        self.assertEqual(convert([(130, 130, 20)], "auto", **two)[0]["printer_model"], "Bambu Lab A1")
+        self.assertEqual(convert([(130, 130, 20)], "auto", enable_prime_tower="0", **two)[0]["printer_model"],
+                         "Bambu Lab A1 mini")
+
+    def test_prime_tower_stays_off_the_objects(self):
+        two = {"filament_settings_id": ["Some PLA", "Other PLA"], "filament_type": ["PLA", "PLA"]}
+        for size in (50, 100):  # room beside it as it is; room only once the objects are pushed aside
+            cfg, _, plates = convert([(size, size, 20)] * 2, "Bambu Lab A1 mini", **two)
+            for p, x, y in zip(plates, cfg["wipe_tower_x"], cfg["wipe_tower_y"]):
+                x0, y0, x1, y1 = p["bbox_all"]
+                x, y = float(x) - e.INSET, float(y) - e.INSET
+                self.assertTrue(0 <= x <= 180 - e.TOWER and 0 <= y <= 180 - e.TOWER)
+                self.assertFalse(x < x1 and x + e.TOWER > x0 and y < y1 and y + e.TOWER > y0, (size, p, x, y))
+
     def test_copy_is_stale_when_missing_or_older_than_the_project(self):
         import os, tempfile
         with tempfile.TemporaryDirectory() as d:

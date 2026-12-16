@@ -36,7 +36,8 @@ standard library.
   temperature, with a warning. Colours are kept, and a filament mixed from two others stays mixed
   (Bambu Studio 2.9 or newer).
 - **Objects**: moved so each stays on its own plate, in the same spot relative to the bed centre.
-  A plate that would hang off a smaller bed is centred instead.
+  A plate that would hang off a smaller bed is centred instead. The prime tower goes to a free spot beside
+  the objects, which move over just enough when the bed has room only that way.
 - **Settings Bambu Studio names or writes differently** are translated. The ones it has no equivalent
   for are left out and listed in the log.
 
@@ -63,7 +64,8 @@ plugin tabs. The plugin shows up as an **Export to Bambu** tab.
 Target printer:
 
 - **Smallest Bambu printer that fits** tries A1 mini, A1, A2L, H2S, H2D in that order and takes the
-  first whose bed and height hold every plate. A project that is already on a Bambu printer is left on it.
+  first whose bed and height hold every plate, with room beside it for the prime tower when the project uses more
+  than one filament. A project that is already on a Bambu printer is left on it.
 - Or name any of the 16 Bambu Lab printers. The project's nozzle size is used when that printer has it,
   otherwise 0.4.
 

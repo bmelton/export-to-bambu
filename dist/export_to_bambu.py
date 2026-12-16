@@ -58,7 +58,10 @@ STALE = re.compile(r"Metadata/((process|filament|machine)_settings_\d+\.config|p
 NOT_CARRIED = re.compile(r"_gcode$|^compatible_|_settings_id$|_extruder_variant$|_extruder_id$"
                          r"|^(filename_format|post_process|inherits|filament_type)$")
 OPTIONS = {"process": "print", "filament": "filament", "machine": "machine"}  # preset folder: its list in the tables
-TOWER = 60  # mm kept free for the prime tower when it is pulled back onto a smaller bed
+# ponytail: the tower's depth is only known after slicing. TOWER is a square that holds a default one
+# (35 mm wide plus brim) with room around it; raise it if big purge volumes still collide.
+TOWER = 60  # mm square kept free for the prime tower of a multi-colour plate
+INSET = 10  # mm from that square's front left corner to the tower's
 
 
 # --- small helpers ---
@@ -178,20 +181,23 @@ def bed_of(cfg):
     return min(xs), min(ys), max(xs), max(ys), number((listed(cfg.get("printable_height")) or [None])[0], 256) or 256
 
 
-def pick_printer(src, want, boxes, log):
-    """The printer preset to export as. `want` is a printer model; anything else means choose for me."""
+def pick_printer(src, want, boxes, towered, log):
+    """The printer preset to export as. `want` is a printer model; anything else means choose for me.
+
+    towered: the plates print a prime tower, so "choose for me" also needs room for it beside each plate.
+    """
     known = printers()
 
-    def fits(model):
+    def fits(model, tower=False):
         x0, y0, x1, y1, h = bed_of(preset("machine", next(iter(known[model].values()))))
         # ponytail: outer bed only. Ignores bed_exclude_area and the per-nozzle reach of the dual-nozzle printers;
         # check extruder_printable_area here if near-full-bed plates get picked wrong.
-        return all(b is None or (b[3] - b[0] <= x1 - x0 and b[4] - b[1] <= y1 - y0 and b[5] - b[2] <= h)
-                   for _, b in boxes)
+        return all(b is None or (b[3] - b[0] <= x1 - x0 and b[4] - b[1] <= y1 - y0 and b[5] - b[2] <= h and (
+            not tower or b[3] - b[0] + TOWER <= x1 - x0 or b[4] - b[1] + TOWER <= y1 - y0)) for _, b in boxes)
 
     if want not in known:
         own = src.get("printer_model")
-        want = own if own in known else next((m for m in AUTO_ORDER if fits(m)), AUTO_ORDER[-1])
+        want = own if own in known else next((m for m in AUTO_ORDER if fits(m, towered)), AUTO_ORDER[-1])
     if not fits(want):
         log("warn", "At least one plate is larger than the %s can print." % want)
     nozzle = "%g" % number((listed(src.get("nozzle_diameter")) or [None])[0], 0.4)
@@ -358,13 +364,9 @@ def bambu_settings(src, printer, log):
             cfg[key] = sized(src[key], count, "")
     if machine.get("default_nozzle_volume_type"):
         cfg["nozzle_volume_type"] = machine["default_nozzle_volume_type"]
-    old, new = bed_of(src), bed_of(machine)
-    for a, key in enumerate(("wipe_tower_x", "wipe_tower_y")):
-        # the prime tower moves with the bed centre, like the objects, and is pulled back onto a smaller bed
-        # ponytail: its real footprint is only known after slicing; TOWER is a guess that holds a default one
-        centre = (new[a] + new[a + 2] - old[a] - old[a + 2]) / 2
+    for key in ("wipe_tower_x", "wipe_tower_y"):  # move_items places the tower when the bed changes
         if src.get(key):
-            cfg[key] = ["%g" % max(new[a], min(number(v, 0) + centre, new[a + 2] - TOWER)) for v in listed(src[key])]
+            cfg[key] = listed(src[key])
     return cfg, {"printer": printer, "process": process_name, "filaments": [name for name, _ in filaments]}
 
 
@@ -460,23 +462,55 @@ def plate_boxes(objects, items, plates, skip, mesh):
     return boxes
 
 
-def move_items(xml, boxes, src, dst):
-    """Move every plate's objects from the old bed's plate grid to the new bed's.
+def tower_spot(lo, hi, bed, wanted):
+    """Front left corner of a free TOWER square on `bed` beside the box lo..hi: `wanted` if free, else the first
+    free one of the edges' middles and the corners. None when there is none."""
+    xs, ys = (bed[2] - TOWER, bed[0], (bed[0] + bed[2] - TOWER) / 2), ((bed[1] + bed[3] - TOWER) / 2, bed[3] - TOWER, bed[1])
+    for x, y in [wanted, *((x, y) for y in ys for x in xs)]:
+        inside = bed[0] <= x <= bed[2] - TOWER and bed[1] <= y <= bed[3] - TOWER
+        if inside and not (x < hi[0] and x + TOWER > lo[0] and y < hi[1] and y + TOWER > lo[1]):
+            return x, y
+    return None
 
-    Plates sit in a grid whose step is 1.2 beds. Returns (xml, how far each plate's objects moved on their bed).
+
+def move_items(xml, boxes, src, dst, towers, log):
+    """Move every plate's objects from the old bed's plate grid to the new bed's, and place each plate's prime tower.
+
+    Plates sit in a grid whose step is 1.2 beds. towers: each plate's tower on the old bed (its front left corner),
+    or None when the project prints no tower. Returns (xml, how far each plate's objects moved on their bed,
+    each plate's tower on the new bed).
     """
     cols = math.ceil(math.sqrt(len(boxes) or 1))
-    shift, moved = {}, []
+    centre = [(dst[a] + dst[a + 2] - src[a] - src[a + 2]) / 2 for a in (0, 1)]
+    shift, moved, placed = {}, [], []
     for n, (idx, box) in enumerate(boxes):
         col, row = n % cols, n // cols
-        d, on_bed = [], []
+        d, on_bed, to = [], [], []
         for a, grid in ((0, col), (1, -row)):  # x then y
-            to, frm = grid * (dst[a + 2] - dst[a]) * 1.2, grid * (src[a + 2] - src[a]) * 1.2
-            v = to - frm + (dst[a] + dst[a + 2] - src[a] - src[a + 2]) / 2
-            if box and (box[a] + v < to + dst[a] or box[a + 3] + v > to + dst[a + 2]):
-                v = to + (dst[a] + dst[a + 2]) / 2 - (box[a] + box[a + 3]) / 2  # would hang off the bed: centre it
+            to.append(grid * (dst[a + 2] - dst[a]) * 1.2)
+            frm = grid * (src[a + 2] - src[a]) * 1.2
+            v = to[a] - frm + centre[a]
+            if box and (box[a] + v < to[a] + dst[a] or box[a + 3] + v > to[a] + dst[a + 2]):
+                v = to[a] + (dst[a] + dst[a + 2]) / 2 - (box[a] + box[a + 3]) / 2  # would hang off the bed: centre it
             d.append(v)
-            on_bed.append(v - to + frm)
+            on_bed.append(v - to[a] + frm)
+        if towers:
+            # the tower moves with the bed centre, like the objects; when that lands it on them it goes where
+            # there is room, and when there is none the objects move toward the front left just enough to make some
+            wanted = [towers[min(n, len(towers) - 1)][a] + centre[a] - INSET for a in (0, 1)]
+            spot = wanted
+            if box:
+                lo, hi = [box[a] + d[a] - to[a] for a in (0, 1)], [box[a + 3] + d[a] - to[a] for a in (0, 1)]
+                spot = tower_spot(lo, hi, dst, wanted)
+                for a in (0, 1):
+                    if spot is None and hi[a] - lo[a] + TOWER <= dst[a + 2] - dst[a]:
+                        push = dst[a + 2] - TOWER - hi[a]  # just far enough
+                        d[a], on_bed[a], lo[a], hi[a] = d[a] + push, on_bed[a] + push, lo[a] + push, hi[a] + push
+                        spot = tower_spot(lo, hi, dst, wanted)
+                if spot is None:
+                    log("warn", "Plate %d has no room for the prime tower: move it in Bambu Studio." % (n + 1))
+                    spot = wanted
+            placed.append([spot[a] + INSET for a in (0, 1)])
         moved.append(on_bed)
         for i in idx:
             shift[i] = d
@@ -493,7 +527,7 @@ def move_items(xml, boxes, src, dst):
             v[9], v[10] = "%.9g" % (float(v[9]) + d[0]), "%.9g" % (float(v[10]) + d[1])
             return m.group(1) + " ".join(v) + '"'
         return re.sub(r'(\btransform=")([^"]*)"', add, item.group(0))
-    return re.sub(r"<item\b[^>]*>", place, xml), moved
+    return re.sub(r"<item\b[^>]*>", place, xml), moved, placed
 
 
 def repoint(xml, renamed):
@@ -611,7 +645,10 @@ def convert_bytes(data, options=None):
             if p.get("subtype", "normal_part") != "normal_part"}  # modifiers, blockers: they print nothing
     boxes = plate_boxes(objects, items, plates, skip, mesh)
 
-    printer = pick_printer(src, opt["target_printer"], boxes, log)
+    # ponytail: counts the project's filaments, not each plate's; a one-colour plate of a two-colour
+    # project gets room for a tower it will not print
+    towered = len(listed(src.get("filament_settings_id"))) > 1 and str(src.get("enable_prime_tower", "1")) != "0"
+    printer = pick_printer(src, opt["target_printer"], boxes, towered, log)
     log("info", "Printer: %s%s" % (printer, " (was %s)" % src["printer_settings_id"]
                                    if src.get("printer_settings_id") not in (None, printer) else ""))
     cfg, info = bambu_settings(src, printer, log)
@@ -633,7 +670,12 @@ def convert_bytes(data, options=None):
     xml, moved = repoint(xml, renamed), []
     old_bed, new_bed = bed_of(src), bed_of(cfg)
     if old_bed[:4] != new_bed[:4]:
-        xml, moved = move_items(xml, boxes, old_bed, new_bed)
+        # a project that names no spot gets the back right corner
+        xs, ys = (listed(src.get(k)) or [old_bed[n + 2] - TOWER + INSET] for n, k in enumerate(("wipe_tower_x", "wipe_tower_y")))
+        towers = towered and [(number(x, 0), number(y, 0)) for x, y in zip(xs, ys)]
+        xml, moved, placed = move_items(xml, boxes, old_bed, new_bed, towers, log)
+        if placed:
+            cfg["wipe_tower_x"], cfg["wipe_tower_y"] = (["%g" % p[a] for p in placed] for a in (0, 1))
 
     faces = {(oid, part): mesh(path).get(part, ((), 0))[1] for oid, held in objects.items() for path, part, _ in held}
     bambu_parts(parts, faces, cfg, number(listed(cfg.get("nozzle_diameter"))[0], 0.4), log)
