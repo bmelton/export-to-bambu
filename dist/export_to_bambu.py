@@ -6,7 +6,7 @@
 # name = "Export to Bambu"
 # description = "Saves a Bambu Studio copy of your project (<name>-bambu.3mf), set to the Bambu Lab printer you pick, ready to open in Bambu Studio or upload to MakerWorld. Not affiliated with or endorsed by Bambu Lab."
 # author = "Barry Melton"
-# version = "0.4.1"
+# version = "0.4.2"
 # ///
 """Export to Bambu: an OrcaSlicer plugin that saves a Bambu Studio copy of the project.
 
@@ -44,7 +44,7 @@ try:
 except ImportError:  # the command line and the tests run without OrcaSlicer
     orca = None
 
-PLUGIN_VERSION = "0.4.1"
+PLUGIN_VERSION = "0.4.2"
 SUFFIX = "-bambu"
 MODEL = "3D/3dmodel.model"
 SETTINGS = "Metadata/project_settings.config"
