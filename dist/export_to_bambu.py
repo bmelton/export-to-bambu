@@ -726,8 +726,15 @@ def convert_file(project, copy=None, options=None):
     copy = copy or output_path_for(project)
     with open(project, "rb") as f:
         converted, lines, info = convert_bytes(f.read(), options)
-    with open(copy, "wb") as f:  # only once the conversion worked, so a failure leaves the last good copy
-        f.write(converted)
+    tmp = copy + ".tmp"  # written beside it and swapped in, so a failed write leaves the last good copy
+    try:
+        with open(tmp, "wb") as f:
+            f.write(converted)
+        os.replace(tmp, copy)
+    except BaseException:
+        if os.path.exists(tmp):
+            os.remove(tmp)
+        raise
     return copy, lines, info
 
 
