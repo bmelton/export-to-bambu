@@ -6,7 +6,7 @@
 # name = "Export to Bambu"
 # description = "Saves a Bambu Studio copy of your project (<name>-bambu.3mf), set to the Bambu Lab printer you pick, ready to open in Bambu Studio or upload to MakerWorld. Not affiliated with or endorsed by Bambu Lab."
 # author = "Barry Melton"
-# version = "0.4.2"
+# version = "0.4.3"
 # ///
 """Export to Bambu: an OrcaSlicer plugin that saves a Bambu Studio copy of the project.
 
@@ -44,7 +44,7 @@ try:
 except ImportError:  # the command line and the tests run without OrcaSlicer
     orca = None
 
-PLUGIN_VERSION = "0.4.2"
+PLUGIN_VERSION = "0.4.3"
 SUFFIX = "-bambu"
 MODEL = "3D/3dmodel.model"
 SETTINGS = "Metadata/project_settings.config"
@@ -2435,9 +2435,19 @@ if __name__ == "__main__" and orca is None:
                      help='a printer model such as "Bambu Lab A1"; default: auto')
     cli.add_argument("files", nargs="+")
     args = cli.parse_args()
+    failed = False
     for path in args.files:
-        written, messages, _ = convert_file(path, None, {"target_printer": args.printer})
+        if path.lower().endswith(SUFFIX + ".3mf"):
+            print("%s: skipped, already a Bambu copy" % path)
+            continue
+        try:
+            written, messages, _ = convert_file(path, None, {"target_printer": args.printer})
+        except Exception as error:
+            print("%s: %s" % (path, error), file=sys.stderr)
+            failed = True
+            continue
         print(written)
         for level, text in messages:
             if level != "detail":
                 print("  %s%s" % ("! " if level == "warn" else "", text))
+    sys.exit(1 if failed else 0)
