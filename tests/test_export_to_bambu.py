@@ -172,6 +172,23 @@ class Retarget(unittest.TestCase):
             os.utime(src, (300, 300))
             self.assertTrue(e.copy_is_stale(src, dst))
 
+    def test_failed_write_leaves_the_last_good_copy(self):
+        import os, tempfile
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as d:
+            src, dst = os.path.join(d, "a.3mf"), os.path.join(d, "a-bambu.3mf")
+            with open(src, "wb") as f:
+                f.write(project([(20, 20, 20)]))
+            with open(dst, "wb") as f:
+                f.write(b"last good copy")
+            with mock.patch.object(e.os, "replace", side_effect=OSError("disk full")):
+                self.assertRaises(OSError, e.convert_file, src)
+            with open(dst, "rb") as f:
+                self.assertEqual(f.read(), b"last good copy")
+            self.assertEqual(sorted(os.listdir(d)), ["a-bambu.3mf", "a.3mf"])
+            e.convert_file(src)
+            self.assertTrue(zipfile.is_zipfile(dst))
+
 
 if __name__ == "__main__":
     unittest.main()
