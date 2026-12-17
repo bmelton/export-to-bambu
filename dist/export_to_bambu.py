@@ -196,6 +196,8 @@ def pick_printer(src, want, boxes, towered, log):
             not tower or b[3] - b[0] + TOWER <= x1 - x0 or b[4] - b[1] + TOWER <= y1 - y0)) for _, b in boxes)
 
     if want not in known:
+        if want != "auto":
+            log("warn", "%s is not a Bambu Lab printer: choosing one instead." % want)
         own = src.get("printer_model")
         want = own if own in known else next((m for m in AUTO_ORDER if fits(m, towered)), AUTO_ORDER[-1])
     if not fits(want):
@@ -2422,7 +2424,8 @@ HE2gexw+oBAAAA3+VFixQXOzADAAAAAARZWg==
 if __name__ == "__main__" and orca is None:
     import argparse
     cli = argparse.ArgumentParser(description="Save a Bambu Studio copy (<name>-bambu.3mf) of OrcaSlicer projects.")
-    cli.add_argument("--printer", default="auto", help='a printer model such as "Bambu Lab A1"; default: auto')
+    cli.add_argument("--printer", default="auto", choices=["auto", *sorted(printers())], metavar="PRINTER",
+                     help='a printer model such as "Bambu Lab A1"; default: auto')
     cli.add_argument("files", nargs="+")
     args = cli.parse_args()
     for path in args.files:

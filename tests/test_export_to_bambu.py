@@ -74,6 +74,11 @@ class Retarget(unittest.TestCase):
         self.assertEqual(convert([(300, 50, 20)], "auto")[0]["printer_model"], "Bambu Lab A2L")
         self.assertEqual(convert([(50, 50, 330)], "auto")[0]["printer_model"], "Bambu Lab H2S")
 
+    def test_unknown_printer_warns_and_falls_back_to_auto(self):
+        _, lines, info = e.convert_bytes(project([(50, 50, 20)]), {"target_printer": "A1"})
+        self.assertEqual(info["printer"], "Bambu Lab A1 mini 0.4 nozzle")
+        self.assertIn(("warn", "A1 is not a Bambu Lab printer: choosing one instead."), lines)
+
     def test_file_names_bambu_presets_and_nothing_of_the_old_printer(self):
         cfg, _, _ = convert([(50, 50, 20)], "Bambu Lab A1")
         self.assertEqual(cfg["printer_settings_id"], "Bambu Lab A1 0.4 nozzle")
