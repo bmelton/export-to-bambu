@@ -97,11 +97,14 @@ Target printer:
     python3 tools/update_tables.py
 
 which reads the presets of an installed Bambu Studio (`~/Library/Application Support/BambuStudio/system/BBL`
-by default) and downloads the setting definitions from the Bambu Studio and OrcaSlicer sources. Run
+by default) and downloads the setting definitions from the Bambu Studio and OrcaSlicer sources, at the release
+tags given by `--bs-ref` and `--orca-ref`. Run
 it after Bambu Studio adds a printer or a filament.
 
 Converted files were checked by slicing them with Bambu Studio 2.9's command line
-(`BambuStudio --slice 0 --outputdir out file-bambu.3mf`), which is a good way to test changes.
+(`BambuStudio --slice 0 --outputdir out file-bambu.3mf`), which is a good way to test changes. The tests do it
+too when Bambu Studio is installed (in /Applications, on the PATH, or named by `BAMBU_STUDIO`), and skip it
+otherwise.
 
 ## Licence
 

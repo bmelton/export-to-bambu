@@ -11,10 +11,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "src"))
 import export_to_bambu as e  # noqa: E402
 
 BED = 270  # a made-up 270 mm printer that is not a Bambu one
+CUBE = "".join('<triangle v1="%d" v2="%d" v3="%d"/>' % t for t in (  # vertex 4x + 2y + z, as project() lists them
+    (0, 2, 6), (0, 6, 4), (1, 5, 7), (1, 7, 3), (0, 4, 5), (0, 5, 1),
+    (2, 3, 7), (2, 7, 6), (0, 1, 3), (0, 3, 2), (4, 6, 7), (4, 7, 5)))
+RELS = ('<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/'
+        'relationships">%s</Relationships>')
+REL = '<Relationship Target="/%s" Id="rel-%d" Type="http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/>'
 
 
 def project(sizes, **settings):
-    """An Orca-style 3MF with one box of each (x, y, z) size, each centred on its own plate."""
+    """An Orca-style 3MF with one box of each (x, y, z) size, each centred on its own plate. Bambu Studio can slice it."""
     cols = next(c for c in range(1, 99) if c * c >= len(sizes))
     items, objects, files, plates = [], [], {}, []
     for n, (sx, sy, sz) in enumerate(sizes):
@@ -22,9 +28,8 @@ def project(sizes, **settings):
         verts = "".join('<vertex x="%g" y="%g" z="%g"/>' % (x, y, z)
                         for x in (-sx / 2, sx / 2) for y in (-sy / 2, sy / 2) for z in (0, sz))
         files["3D/Objects/object_%d.model" % oid] = (
-            '<model><resources><object id="1" type="model"><mesh><vertices>%s</vertices><triangles>'
-            '<triangle v1="0" v2="1" v3="2"/><triangle v1="5" v2="6" v3="7"/></triangles></mesh></object>'
-            '</resources></model>' % verts)
+            '<model><resources><object id="1" type="model"><mesh><vertices>%s</vertices><triangles>%s</triangles>'
+            '</mesh></object></resources></model>' % (verts, CUBE))
         objects.append('<object id="%d" type="model"><components><component p:path="/3D/Objects/object_%d.model"'
                        ' objectid="1" transform="1 0 0 0 1 0 0 0 1 0 0 0"/></components></object>' % (oid, oid))
         x = BED / 2 + (n % cols) * BED * 1.2
@@ -35,9 +40,14 @@ def project(sizes, **settings):
         box = [BED / 2 - sx / 2, BED / 2 - sy / 2, BED / 2 + sx / 2, BED / 2 + sy / 2]  # where it is on its own plate
         files["Metadata/plate_%d.json" % oid] = json.dumps({"bbox_all": box, "bbox_objects": [{"bbox": box}]})
     files["3D/3dmodel.model"] = (
-        '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns:p="p"><metadata name="Application">'
+        '<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="http://schemas.microsoft.com/'
+        '3dmanufacturing/core/2015/02" xmlns:p="http://schemas.microsoft.com/3dmanufacturing/production/2015/06" '
+        'requiredextensions="p"><metadata name="Application">'
         'OrcaSlicer-2.3.0</metadata><resources>%s</resources><build>%s</build></model>'
         % ("".join(objects), "".join(items)))
+    files["_rels/.rels"] = RELS % (REL % ("3D/3dmodel.model", 1))
+    files["3D/_rels/3dmodel.model.rels"] = RELS % "".join(
+        REL % ("3D/Objects/object_%d.model" % (n + 1), n + 2) for n in range(len(sizes)))
     files["Metadata/model_settings.config"] = "<config>%s%s</config>" % (
         "".join('<object id="%d"><metadata key="name" value="box"/><part id="1" subtype="normal_part"></part>'
                 '</object>' % (n + 1) for n in range(len(sizes))), "".join(plates))
@@ -201,6 +211,35 @@ class Retarget(unittest.TestCase):
             self.assertIn("bad.3mf: ", run.stderr)
             self.assertIn("old-bambu.3mf: skipped", run.stdout)
             self.assertEqual(sorted(os.listdir(d)), ["bad.3mf", "good-bambu.3mf", "good.3mf", "old-bambu.3mf"])
+
+
+
+def bambu_studio():
+    """Bambu Studio's program: $BAMBU_STUDIO, else on the PATH, else the usual Mac app. None when there is none."""
+    import os, shutil
+    for found in (os.environ.get("BAMBU_STUDIO"), shutil.which("BambuStudio"),
+                  "/Applications/BambuStudio.app/Contents/MacOS/BambuStudio"):
+        if found and os.path.isfile(found):
+            return found
+    return None
+
+
+@unittest.skipUnless(bambu_studio(), "Bambu Studio is not installed (set BAMBU_STUDIO to its program)")
+class SlicesInBambuStudio(unittest.TestCase):
+    def test_copy_slices_on_bambu_printers(self):
+        import os, subprocess, tempfile
+        for printer in ("auto", "Bambu Lab A1", "Bambu Lab X1 Carbon", "Bambu Lab H2D"):
+            with self.subTest(printer=printer), tempfile.TemporaryDirectory() as d:
+                src = os.path.join(d, "box.3mf")
+                with open(src, "wb") as f:
+                    f.write(project([(20, 20, 20)]))
+                copy, _, _ = e.convert_file(src, None, {"target_printer": printer})
+                run = subprocess.run([bambu_studio(), "--slice", "0", "--outputdir", os.path.join(d, "out"), copy],
+                                     capture_output=True, text=True, timeout=300)
+                self.assertEqual(run.returncode, 0, run.stdout[-2000:] + run.stderr[-2000:])
+                with open(os.path.join(d, "out", "result.json")) as f:
+                    self.assertEqual(json.load(f)["return_code"], 0)
+                self.assertGreater(os.path.getsize(os.path.join(d, "out", "plate_1.gcode")), 0)
 
 
 if __name__ == "__main__":

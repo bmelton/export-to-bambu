@@ -22,3 +22,7 @@
   `DesignerUserId`, `ProfileUserId`, `ProfileUserName`, `DesignProfileId`, `DesignModelId`. Today only the
   first two are set, and only when the options are filled in; a project downloaded from MakerWorld keeps its
   original author's values in the rest.
+- **Prime tower room, per plate.** Auto keeps room for a tower when the project uses more than one filament,
+  so a one-colour plate in a two-colour project gets room it does not need. Count each plate's filaments.
+- **Prime tower size.** The room kept is a fixed 60 mm square (`TOWER`); the real tower's depth is known only
+  after slicing. Raise it, or estimate it from the purge volumes, if a large tower runs into the objects.

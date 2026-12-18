@@ -9,7 +9,8 @@ What goes in, and where it comes from:
 - renames, enum_map: settings and values that Orca names differently, found by comparing Orca's
   PrintConfig.cpp with Bambu Studio's, plus the hand-checked RENAMED and VALUES below.
 
-The two sources are AGPL-3.0, like this project. They are downloaded once into tools/.cache.
+The two sources are AGPL-3.0, like this project. A release tag is downloaded once into tools/.cache; a branch
+is downloaded again every run, since it moves.
 """
 import argparse
 import base64
@@ -59,7 +60,7 @@ ADD = re.compile(r'\bdef\s*=\s*this->add(?:_nullable)?\(\s*"([^"]+)"\s*,\s*co(\w
 
 def source(repo, ref, name):
     f = ROOT / "tools" / ".cache" / repo.split("/")[1] / ref / name
-    if not f.exists():
+    if not f.exists() or not re.fullmatch(r"v\d[\w.-]*", ref):  # a branch moves: fetch it again
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_bytes(urllib.request.urlopen(RAW % (repo, ref, name)).read())
     return f.read_text(encoding="utf-8", errors="replace")
@@ -128,6 +129,7 @@ def build(presets_dir, bs_ref, orca_ref):
                 presets.setdefault(kind, {})[p["name"]] = p
     return {
         "version": json.loads((presets_dir.parent / "BBL.json").read_text(encoding="utf-8"))["version"],
+        "sources": {"bambu_studio": bs_ref, "orcaslicer": orca_ref},  # the PrintConfig.cpp files read
         "presets": presets,
         "types": {k: d["type"] for k, d in b.items()},
         "enums": enums, "enum_map": enum_map, "renames": renames,
@@ -149,15 +151,15 @@ def main():
     ap.add_argument("--presets", type=Path,
                     default=Path.home() / "Library/Application Support/BambuStudio/system/BBL")
     ap.add_argument("--bs-ref", default="v02.09.02.65", help="Bambu Studio tag or branch")
-    ap.add_argument("--orca-ref", default="main", help="OrcaSlicer tag or branch")
+    ap.add_argument("--orca-ref", default="v2.5.4", help="OrcaSlicer tag or branch")
     a = ap.parse_args()
     t = build(a.presets, a.bs_ref, a.orca_ref)
     blob = base64.b64encode(lzma.compress(json.dumps(t, separators=(",", ":")).encode(), preset=9)).decode()
     text = SRC.read_text(encoding="utf-8")
     SRC.write_text(text[:text.index(MARK)] + MARK + '_TABLES = """\n%s\n"""\n' % "\n".join(textwrap.wrap(blob, 118))
                    + text[text.index(END):], encoding="utf-8")
-    print("presets %s: %s; %d renames, %d enums; %d KB embedded" % (
-        t["version"], ", ".join("%d %s" % (len(v), k) for k, v in t["presets"].items()),
+    print("presets %s, sources %s: %s; %d renames, %d enums; %d KB embedded" % (
+        t["version"], " + ".join(t["sources"].values()), ", ".join("%d %s" % (len(v), k) for k, v in t["presets"].items()),
         len(t["renames"]), len(t["enums"]), len(blob) // 1024))
 
 
