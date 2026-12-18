@@ -189,6 +189,19 @@ class Retarget(unittest.TestCase):
             e.convert_file(src)
             self.assertTrue(zipfile.is_zipfile(dst))
 
+    def test_cli_skips_bad_files_and_its_own_output(self):
+        import os, subprocess, tempfile
+        with tempfile.TemporaryDirectory() as d:
+            names = ["bad.3mf", "good.3mf", "old-bambu.3mf"]
+            for name, data in zip(names, [b"not a zip", project([(20, 20, 20)]), project([(20, 20, 20)])]):
+                with open(os.path.join(d, name), "wb") as f:
+                    f.write(data)
+            run = subprocess.run([sys.executable, e.__file__, *names], cwd=d, capture_output=True, text=True)
+            self.assertEqual(run.returncode, 1)
+            self.assertIn("bad.3mf: ", run.stderr)
+            self.assertIn("old-bambu.3mf: skipped", run.stdout)
+            self.assertEqual(sorted(os.listdir(d)), ["bad.3mf", "good-bambu.3mf", "good.3mf", "old-bambu.3mf"])
+
 
 if __name__ == "__main__":
     unittest.main()
